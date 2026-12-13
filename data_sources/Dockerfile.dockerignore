@@ -1,0 +1,9 @@
+/host
+/entrypoint.sh
+__pycache__/
+*.pyc
+*.pyo
+
+# Ignore other Dockerfiles
+Dockerfile.mount
+Dockerfile.mount.dockerignore

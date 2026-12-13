@@ -1,0 +1,347 @@
+databaseChangeLog:
+  - changeSet:
+      id: "001"
+      author: "data-engineering"
+      comment: "Create warehouse schema with dimension and fact tables"
+      changes:
+        - sql:
+            sql: |
+              IF NOT EXISTS (
+                  SELECT 1
+                  FROM sys.schemas
+                  WHERE name = 'warehouse'
+              )
+              BEGIN
+                  EXEC sp_executesql N'CREATE SCHEMA warehouse';
+              END
+
+        - createTable:
+            tableName: dim_customers
+            schemaName: warehouse
+            columns:
+              - column:
+                  name: customer_key
+                  type: INT
+                  autoIncrement: true
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: customer_id
+                  type: INT
+                  constraints:
+                    nullable: false
+                    unique: true
+              - column:
+                  name: first_name
+                  type: NVARCHAR(100)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: last_name
+                  type: NVARCHAR(100)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: email
+                  type: NVARCHAR(255)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: phone
+                  type: NVARCHAR(20)
+              - column:
+                  name: country
+                  type: NVARCHAR(2)
+              - column:
+                  name: dw_created_at
+                  type: DATETIME
+                  defaultValueComputed: GETUTCDATE()
+              - column:
+                  name: dw_updated_at
+                  type: DATETIME
+                  defaultValueComputed: GETUTCDATE()
+
+        - createIndex:
+            indexName: idx_dim_customers_source_id
+            schemaName: warehouse
+            tableName: dim_customers
+            columns:
+              - column:
+                  name: customer_id
+
+        - createTable:
+            tableName: dim_products
+            schemaName: warehouse
+            columns:
+              - column:
+                  name: product_key
+                  type: INT
+                  autoIncrement: true
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: product_id
+                  type: INT
+                  constraints:
+                    nullable: false
+                    unique: true
+              - column:
+                  name: product_name
+                  type: NVARCHAR(255)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: category
+                  type: NVARCHAR(100)
+              - column:
+                  name: price
+                  type: DECIMAL(10,2)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: dw_created_at
+                  type: DATETIME
+                  defaultValueComputed: GETUTCDATE()
+              - column:
+                  name: dw_updated_at
+                  type: DATETIME
+                  defaultValueComputed: GETUTCDATE()
+
+        - createIndex:
+            indexName: idx_dim_products_source_id
+            schemaName: warehouse
+            tableName: dim_products
+            columns:
+              - column:
+                  name: product_id
+
+        - createTable:
+            tableName: dim_dates
+            schemaName: warehouse
+            columns:
+              - column:
+                  name: date_key
+                  type: INT
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: date_value
+                  type: DATE
+                  constraints:
+                    nullable: false
+                    unique: true
+              - column:
+                  name: year
+                  type: INT
+              - column:
+                  name: month
+                  type: INT
+              - column:
+                  name: day
+                  type: INT
+              - column:
+                  name: quarter
+                  type: INT
+              - column:
+                  name: day_of_week
+                  type: INT
+              - column:
+                  name: week_of_year
+                  type: INT
+              - column:
+                  name: is_weekend
+                  type: BIT
+
+        - createIndex:
+            indexName: idx_dim_dates_date
+            schemaName: warehouse
+            tableName: dim_dates
+            columns:
+              - column:
+                  name: date_value
+
+        - createTable:
+            tableName: fact_orders
+            schemaName: warehouse
+            columns:
+              - column:
+                  name: order_fact_key
+                  type: INT
+                  autoIncrement: true
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: order_id
+                  type: INT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: order_item_id
+                  type: INT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: customer_key
+                  type: INT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: product_key
+                  type: INT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: date_key
+                  type: INT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: quantity
+                  type: INT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: unit_price
+                  type: DECIMAL(10,2)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: line_total
+                  type: DECIMAL(12,2)
+              - column:
+                  name: order_status
+                  type: NVARCHAR(50)
+              - column:
+                  name: dw_created_at
+                  type: DATETIME
+                  defaultValueComputed: GETUTCDATE()
+              - column:
+                  name: dw_updated_at
+                  type: DATETIME
+                  defaultValueComputed: GETUTCDATE()
+
+        - addUniqueConstraint:
+            schemaName: warehouse
+            tableName: fact_orders
+            columnNames: order_id,order_item_id
+            constraintName: uq_fact_orders_order_item
+
+        - addForeignKeyConstraint:
+            baseTableSchemaName: warehouse
+            baseTableName: fact_orders
+            baseColumnNames: customer_key
+            referencedTableSchemaName: warehouse
+            referencedTableName: dim_customers
+            referencedColumnNames: customer_key
+            constraintName: fk_fact_orders_customer
+
+        - addForeignKeyConstraint:
+            baseTableSchemaName: warehouse
+            baseTableName: fact_orders
+            baseColumnNames: product_key
+            referencedTableSchemaName: warehouse
+            referencedTableName: dim_products
+            referencedColumnNames: product_key
+            constraintName: fk_fact_orders_product
+
+        - addForeignKeyConstraint:
+            baseTableSchemaName: warehouse
+            baseTableName: fact_orders
+            baseColumnNames: date_key
+            referencedTableSchemaName: warehouse
+            referencedTableName: dim_dates
+            referencedColumnNames: date_key
+            constraintName: fk_fact_orders_date
+
+        - createIndex:
+            indexName: idx_fact_orders_customer
+            schemaName: warehouse
+            tableName: fact_orders
+            columns:
+              - column:
+                  name: customer_key
+
+        - createIndex:
+            indexName: idx_fact_orders_product
+            schemaName: warehouse
+            tableName: fact_orders
+            columns:
+              - column:
+                  name: product_key
+
+        - createIndex:
+            indexName: idx_fact_orders_date
+            schemaName: warehouse
+            tableName: fact_orders
+            columns:
+              - column:
+                  name: date_key
+
+        - createTable:
+            tableName: dw_load_log
+            schemaName: warehouse
+            columns:
+              - column:
+                  name: load_log_id
+                  type: INT
+                  autoIncrement: true
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: table_name
+                  type: NVARCHAR(100)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: last_loaded_at
+                  type: DATETIME
+              - column:
+                  name: max_source_timestamp
+                  type: DATETIME
+              - column:
+                  name: row_count
+                  type: INT
+              - column:
+                  name: load_type
+                  type: NVARCHAR(20)
+              - column:
+                  name: loaded_at
+                  type: DATETIME
+                  defaultValueComputed: GETUTCDATE()
+
+      rollback:
+        - dropTable:
+            schemaName: warehouse
+            tableName: dw_load_log
+
+        - dropTable:
+            schemaName: warehouse
+            tableName: fact_orders
+
+        - dropTable:
+            schemaName: warehouse
+            tableName: dim_dates
+
+        - dropTable:
+            schemaName: warehouse
+            tableName: dim_products
+
+        - dropTable:
+            schemaName: warehouse
+            tableName: dim_customers
+
+        - sql:
+            sql: |
+              IF EXISTS (
+                  SELECT 1
+                  FROM sys.schemas
+                  WHERE name = 'warehouse'
+              )
+              BEGIN
+                  EXEC sp_executesql N'DROP SCHEMA warehouse';
+              END

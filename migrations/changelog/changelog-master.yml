@@ -1,0 +1,5 @@
+databaseChangeLog:
+  - include:
+      file: changesets/001-create-warehouse-schema.yml
+  - include:
+      file: changesets/002-create-marketing-campaign-tables.yml

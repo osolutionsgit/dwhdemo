@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+*.pyo
+
+# Ignore other Dockerfile links and dockerignores
+Dockerfile.mount
+Dockerfile.mount.dockerignore

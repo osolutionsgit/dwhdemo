@@ -1,0 +1,212 @@
+x-airflow-env-vars: &airflow-env
+  AIRFLOW_HOME: /opt/airflow
+  AIRFLOW__CORE__EXECUTOR: LocalExecutor
+  AIRFLOW_CONN_POSTGRES_OPERATIONAL: postgresql://${AIRFLOW_READER_USER}:${AIRFLOW_READER_PASSWORD}@${FAKE_DB_DOCKER_HOST}:5432/operational
+  AIRFLOW_CONN_MSSQL_WAREHOUSE: mssql://sa:${MSSQL_SA_PASSWORD}@dwh-warehouse-host-dev:1433/warehouse
+  AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_PASSWORDS_FILE: /opt/airflow/simple_auth_manager_passwords.json
+  AIRFLOW__DATABASE__SQLALCHEMY_CONN: sqlite:////opt/airflow/airflow.db
+  AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "False"
+  AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+
+x-airflow-api-env-vars: &airflow-api-env
+  AIRFLOW__API__PORT: 8080
+  AIRFLOW__API__BASE_URL: "http://${AIR_FLOW_DOCKER_HOST}:8080"
+
+services:
+
+  dwh_airflow:
+    build:
+      context: ./airflow
+      dockerfile: Dockerfile.mount
+      target: development
+    container_name: dwh-airflow-container-dev
+    hostname: $AIR_FLOW_DOCKER_HOST
+    environment:
+      <<: *airflow-env
+      AIRFLOW__API__HOST: 0.0.0.0
+    ports:
+      - "${AIRFLOW_PORT:-8080}:8080"
+    volumes: &airflow_volumes
+      - airflow_data:/opt/airflow
+      - ./airflow/app/dags:/opt/airflow/dags:ro
+      - ./airflow/app/plugins:/opt/airflow/plugins:ro
+      - ./data_sources/app/generated_data:/fakedata
+    # Make sure to run migrations first:
+    # docker compose run --rm dwh_airflow db migrate
+    command: api-server
+
+  dwh_airflow_scheduler:
+    build:
+      context: ./airflow
+      dockerfile: Dockerfile.mount
+      target: development
+    container_name: dwh-airflow-scheduler-container-dev
+    hostname: dwh-airflow-scheduler-host-dev
+    environment:
+      <<: [*airflow-env, *airflow-api-env]
+    volumes: *airflow_volumes
+    # Make sure to run migrations first:
+    # docker compose run --rm dwh_airflow db migrate
+    command: scheduler
+
+  dwh_airflow_dag_processor:
+    build:
+      context: ./airflow
+      dockerfile: Dockerfile.mount
+      target: development
+    container_name: dwh-airflow-dag-processor-container-dev
+    hostname: dwh-airflow-dag-processor-host-dev
+    environment:
+      <<: [*airflow-env, *airflow-api-env]
+    volumes: *airflow_volumes
+    command: dag-processor
+    depends_on:
+      - dwh_airflow_scheduler
+
+  dwh_warehouse:
+    build:
+      context: ./warehouse
+      dockerfile: Dockerfile
+      target: development
+    container_name: dwh-warehouse-container-dev
+    hostname: dwh-warehouse-host-dev
+    environment:
+      - ACCEPT_EULA="Y"
+      - MSSQL_SA_PASSWORD=$MSSQL_SA_PASSWORD
+    ports:
+      - "${WAREHOUSE_PORT:-1433}:1433"
+    volumes:
+      - warehouse_data:/var/opt/mssql
+      - ./warehouse/app/scripts:/custom/scripts
+    healthcheck:
+      test: ["CMD-SHELL", "/custom/scripts/create-warehouse-database.sh"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  dwh_warehouse_migrations:
+    build:
+      context: ./migrations
+      dockerfile: Dockerfile.mount
+      target: development
+    container_name: dwh-warehouse-migrations-dev
+    depends_on:
+      dwh_warehouse:
+        condition: service_healthy
+    environment:
+      - LIQUIBASE_COMMAND_URL=jdbc:sqlserver://dwh-warehouse-host-dev:1433;databaseName=warehouse;encrypt=false;trustServerCertificate=true
+      - LIQUIBASE_COMMAND_USERNAME=sa
+      - LIQUIBASE_COMMAND_PASSWORD=${MSSQL_SA_PASSWORD}
+      - LIQUIBASE_COMMAND_CHANGELOG_FILE=changelog-master.yml
+      - LIQUIBASE_SEARCH_PATH=/liquibase/changelog
+    volumes:
+      - ./migrations/changelog:/liquibase/changelog  
+    command: update
+
+  dwh_backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.mount
+      target: development
+    container_name: dwh-backend-container-dev
+    hostname: $BACKEND_DOCKER_HOST
+    depends_on:
+      dwh_warehouse:
+        condition: service_healthy
+      dwh_fake_operational_db:
+        condition: service_healthy
+    ports:
+      - "${BACKEND_HOST_PORT:-8000}:8000"
+    volumes:
+      - ./backend/app:/app
+    user: 1000:1000
+    environment:
+      WAREHOUSE_DB_USER: sa
+      WAREHOUSE_DB_PASSWORD: ${MSSQL_SA_PASSWORD}
+      WAREHOUSE_DB_HOST: dwh-warehouse-host-dev
+      WAREHOUSE_DB_NAME: warehouse
+      WAREHOUSE_DB_PORT: 1433
+      FAKE_DB_NAME: $FAKE_DB_NAME
+      FAKE_DB_USER: $FAKE_DB_USER
+      FAKE_DB_PASSWORD: $FAKE_DB_PASSWORD
+      FAKE_DB_HOST: $FAKE_DB_DOCKER_HOST
+    healthcheck:
+      test: ["CMD", "/app/healthcheck.sh"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    entrypoint: ["/bin/bash", "/entrypoint.sh"]
+    command: ./start_dev_server.sh
+
+  dwh_frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.mount
+      target: development
+    container_name: dwh-frontend-container-dev
+    hostname: dwh-frontend-host-dev
+    depends_on:
+      dwh_backend:
+        condition: service_healthy
+    ports:
+      - "${FRONTEND_HOST_PORT:-8050}:8050"
+    volumes:
+      - ./frontend/app:/app
+    user: 1000:1000
+    environment:
+      BACKEND_API_BASE_URL: "http://${BACKEND_DOCKER_HOST}:8000/api"
+    command: python -u app.py
+
+  dwh_fake_operational_db:
+    image: postgres:16-alpine
+    container_name: dwh-fake-db-container-dev
+    hostname: $FAKE_DB_DOCKER_HOST
+    environment:
+      POSTGRES_DB: $FAKE_DB_NAME
+      POSTGRES_USER: $FAKE_DB_USER
+      POSTGRES_PASSWORD: $FAKE_DB_PASSWORD
+    volumes:
+      - fake_operational_data:/var/lib/postgresql/data
+    ports:
+      - "${FAKE_DB_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $FAKE_DB_USER -d $FAKE_DB_PASSWORD -h $FAKE_DB_DOCKER_HOST"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  dwh_data_generator:
+    build:
+      context: ./data_sources
+      dockerfile: Dockerfile.mount
+      target: development
+    container_name: dwh-data-generator-container-dev
+    hostname: dwh-data-generator-host-dev
+    depends_on:
+      dwh_fake_operational_db:
+        condition: service_healthy
+    environment:
+      FAKE_DB_URL: "postgresql://${FAKE_DB_USER}:${FAKE_DB_PASSWORD}@${FAKE_DB_DOCKER_HOST}:5432/${FAKE_DB_NAME}"
+      FAKE_DB_HOST: $FAKE_DB_DOCKER_HOST
+      FAKE_DB_PORT: 5432
+      FAKE_DB_NAME: $FAKE_DB_NAME
+      FAKE_DB_USER: $FAKE_DB_USER
+      FAKE_DB_PASSWORD: $FAKE_DB_PASSWORD
+      # MARKETING_DATA_DIR: $FAKE_MARKETING_DATA_DIR
+      # WEBLOGS_DIR: $FAKE_WEBLOGS_DIR
+    user: 1000:1000
+    volumes:
+      - ./data_sources/app:/app
+      - fake_data_file:$FAKE_DATA_DIR
+    working_dir: /app
+    command: tail -f /dev/null
+    profiles:
+      - generator
+
+volumes:  
+  warehouse_data:
+  airflow_data:
+  fake_operational_data:

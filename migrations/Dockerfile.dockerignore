@@ -1,0 +1,5 @@
+/test_production_build.sh
+README.md
+
+# Ignore other Dockerfiles
+/Dockerfile.mount*

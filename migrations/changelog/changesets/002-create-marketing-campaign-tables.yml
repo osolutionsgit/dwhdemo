@@ -1,0 +1,525 @@
+# 002-create-campaign-tables.yml
+
+databaseChangeLog:
+  - changeSet:
+      id: "002"
+      author: "data-engineering"
+      comment: "Create campaign dimension, contact dimension, and related fact tables"
+      changes:
+        # ============================================================================
+        # dim_campaigns: Campaign attributes (stable, slowly changing)
+        # ============================================================================
+        - createTable:
+            tableName: dim_campaigns
+            schemaName: warehouse
+            columns:
+              - column:
+                  name: campaign_key
+                  type: INT
+                  autoIncrement: true
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: campaign_id
+                  type: INT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: campaign_name
+                  type: NVARCHAR(255)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: channel
+                  type: NVARCHAR(50)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: region
+                  type: NVARCHAR(100)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: budget_usd
+                  type: DECIMAL(12,2)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: dw_created_at
+                  type: DATETIME
+                  defaultValueComputed: GETUTCDATE()
+              - column:
+                  name: dw_updated_at
+                  type: DATETIME
+                  defaultValueComputed: GETUTCDATE()
+
+        - createIndex:
+            indexName: idx_dim_campaigns_source_id
+            schemaName: warehouse
+            tableName: dim_campaigns
+            columns:
+              - column:
+                  name: campaign_id
+
+        # ============================================================================
+        # fact_campaign_performance: Campaign metrics (time-series)
+        # ============================================================================
+        - createTable:
+            tableName: fact_campaign_performance
+            schemaName: warehouse
+            columns:
+              - column:
+                  name: campaign_performance_key
+                  type: INT
+                  autoIncrement: true
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: campaign_key
+                  type: INT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: start_date_key
+                  type: INT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: end_date_key
+                  type: INT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: impressions
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: clicks
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: conversions
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: revenue_usd
+                  type: DECIMAL(14,2)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: dw_created_at
+                  type: DATETIME
+                  defaultValueComputed: GETUTCDATE()
+              - column:
+                  name: dw_updated_at
+                  type: DATETIME
+                  defaultValueComputed: GETUTCDATE()
+
+        - addForeignKeyConstraint:
+            baseTableSchemaName: warehouse
+            baseTableName: fact_campaign_performance
+            baseColumnNames: campaign_key
+            referencedTableSchemaName: warehouse
+            referencedTableName: dim_campaigns
+            referencedColumnNames: campaign_key
+            constraintName: fk_fact_campaign_perf_campaign
+
+        - addForeignKeyConstraint:
+            baseTableSchemaName: warehouse
+            baseTableName: fact_campaign_performance
+            baseColumnNames: start_date_key
+            referencedTableSchemaName: warehouse
+            referencedTableName: dim_dates
+            referencedColumnNames: date_key
+            constraintName: fk_fact_campaign_perf_start_date
+
+        - addForeignKeyConstraint:
+            baseTableSchemaName: warehouse
+            baseTableName: fact_campaign_performance
+            baseColumnNames: end_date_key
+            referencedTableSchemaName: warehouse
+            referencedTableName: dim_dates
+            referencedColumnNames: date_key
+            constraintName: fk_fact_campaign_perf_end_date
+
+        - createIndex:
+            indexName: idx_fact_campaign_perf_campaign
+            schemaName: warehouse
+            tableName: fact_campaign_performance
+            columns:
+              - column:
+                  name: campaign_key
+
+        - createIndex:
+            indexName: idx_fact_campaign_perf_start_date
+            schemaName: warehouse
+            tableName: fact_campaign_performance
+            columns:
+              - column:
+                  name: start_date_key
+
+        # ============================================================================
+        # dim_contacts: Email/subscriber records (includes prospects without purchases)
+        # ============================================================================
+        - createTable:
+            tableName: dim_contacts
+            schemaName: warehouse
+            columns:
+              - column:
+                  name: contact_key
+                  type: INT
+                  autoIncrement: true
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: email_id
+                  type: INT
+                  constraints:
+                    nullable: false
+                    unique: true
+              - column:
+                  name: email_address
+                  type: NVARCHAR(255)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: customer_key
+                  type: INT
+                  # Nullable: email subscribers who haven't purchased
+              - column:
+                  name: customer_id
+                  type: INT
+                  # Nullable: reference to source customer ID for tracking
+              - column:
+                  name: is_subscribed
+                  type: BIT
+                  constraints:
+                    nullable: false
+                  defaultValue: 1
+              - column:
+                  name: unsubscribe_date
+                  type: DATETIME
+              - column:
+                  name: dw_created_at
+                  type: DATETIME
+                  defaultValueComputed: GETUTCDATE()
+              - column:
+                  name: dw_updated_at
+                  type: DATETIME
+                  defaultValueComputed: GETUTCDATE()
+
+        - addForeignKeyConstraint:
+            baseTableSchemaName: warehouse
+            baseTableName: dim_contacts
+            baseColumnNames: customer_key
+            referencedTableSchemaName: warehouse
+            referencedTableName: dim_customers
+            referencedColumnNames: customer_key
+            constraintName: fk_dim_contacts_customer
+
+        - createIndex:
+            indexName: idx_dim_contacts_email
+            schemaName: warehouse
+            tableName: dim_contacts
+            columns:
+              - column:
+                  name: email_address
+
+        - createIndex:
+            indexName: idx_dim_contacts_customer
+            schemaName: warehouse
+            tableName: dim_contacts
+            columns:
+              - column:
+                  name: customer_key
+
+        # ============================================================================
+        # fact_customer_email_list: Bridge table linking contacts to email lists
+        # ============================================================================
+        - createTable:
+            tableName: fact_customer_email_list
+            schemaName: warehouse
+            columns:
+              - column:
+                  name: email_list_key
+                  type: INT
+                  autoIncrement: true
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: contact_key
+                  type: INT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: list_name
+                  type: NVARCHAR(100)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: subscribed_date_key
+                  type: INT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: total_emails_sent
+                  type: INT
+                  constraints:
+                    nullable: false
+                  defaultValue: 0
+              - column:
+                  name: total_opens
+                  type: INT
+                  constraints:
+                    nullable: false
+                  defaultValue: 0
+              - column:
+                  name: total_clicks
+                  type: INT
+                  constraints:
+                    nullable: false
+                  defaultValue: 0
+              - column:
+                  name: dw_created_at
+                  type: DATETIME
+                  defaultValueComputed: GETUTCDATE()
+              - column:
+                  name: dw_updated_at
+                  type: DATETIME
+                  defaultValueComputed: GETUTCDATE()
+
+        - addForeignKeyConstraint:
+            baseTableSchemaName: warehouse
+            baseTableName: fact_customer_email_list
+            baseColumnNames: contact_key
+            referencedTableSchemaName: warehouse
+            referencedTableName: dim_contacts
+            referencedColumnNames: contact_key
+            constraintName: fk_fact_email_list_contact
+
+        - addForeignKeyConstraint:
+            baseTableSchemaName: warehouse
+            baseTableName: fact_customer_email_list
+            baseColumnNames: subscribed_date_key
+            referencedTableSchemaName: warehouse
+            referencedTableName: dim_dates
+            referencedColumnNames: date_key
+            constraintName: fk_fact_email_list_date
+
+        - createIndex:
+            indexName: idx_fact_email_list_contact
+            schemaName: warehouse
+            tableName: fact_customer_email_list
+            columns:
+              - column:
+                  name: contact_key
+
+        - createIndex:
+            indexName: idx_fact_email_list_name
+            schemaName: warehouse
+            tableName: fact_customer_email_list
+            columns:
+              - column:
+                  name: list_name
+
+        # ============================================================================
+        # fact_customer_metrics: Customer segmentation & behavioral scores (SCD Type 2)
+        # ============================================================================
+        - createTable:
+            tableName: fact_customer_metrics
+            schemaName: warehouse
+            columns:
+              - column:
+                  name: customer_metrics_key
+                  type: INT
+                  autoIncrement: true
+                  constraints:
+                    primaryKey: true
+                    nullable: false
+              - column:
+                  name: customer_key
+                  type: INT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: segment
+                  type: NVARCHAR(50)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: lifetime_value_usd
+                  type: DECIMAL(14,2)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: purchase_frequency
+                  type: INT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: days_since_last_purchase
+                  type: INT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: avg_order_value_usd
+                  type: DECIMAL(10,2)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: email_engagement_score
+                  type: DECIMAL(5,2)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: churn_risk_score
+                  type: DECIMAL(5,2)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: predicted_next_purchase_days
+                  type: INT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: snapshot_date_key
+                  type: INT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: dw_created_at
+                  type: DATETIME
+                  defaultValueComputed: GETUTCDATE()
+              - column:
+                  name: dw_updated_at
+                  type: DATETIME
+                  defaultValueComputed: GETUTCDATE()
+
+        - addForeignKeyConstraint:
+            baseTableSchemaName: warehouse
+            baseTableName: fact_customer_metrics
+            baseColumnNames: customer_key
+            referencedTableSchemaName: warehouse
+            referencedTableName: dim_customers
+            referencedColumnNames: customer_key
+            constraintName: fk_fact_customer_metrics_customer
+
+        - addForeignKeyConstraint:
+            baseTableSchemaName: warehouse
+            baseTableName: fact_customer_metrics
+            baseColumnNames: snapshot_date_key
+            referencedTableSchemaName: warehouse
+            referencedTableName: dim_dates
+            referencedColumnNames: date_key
+            constraintName: fk_fact_customer_metrics_date
+
+        - createIndex:
+            indexName: idx_fact_customer_metrics_customer
+            schemaName: warehouse
+            tableName: fact_customer_metrics
+            columns:
+              - column:
+                  name: customer_key
+
+        - createIndex:
+            indexName: idx_fact_customer_metrics_segment
+            schemaName: warehouse
+            tableName: fact_customer_metrics
+            columns:
+              - column:
+                  name: segment
+
+        - createIndex:
+            indexName: idx_fact_customer_metrics_snapshot_date
+            schemaName: warehouse
+            tableName: fact_customer_metrics
+            columns:
+              - column:
+                  name: snapshot_date_key
+
+        # ============================================================================
+        # Update dw_load_log to track campaign loads
+        # ============================================================================
+        - insert:
+            schemaName: warehouse
+            tableName: dw_load_log
+            columns:
+              - column:
+                  name: table_name
+                  value: dim_campaigns
+              - column:
+                  name: load_type
+                  value: INITIAL
+        - insert:
+            schemaName: warehouse
+            tableName: dw_load_log
+            columns:
+              - column:
+                  name: table_name
+                  value: fact_campaign_performance
+              - column:
+                  name: load_type
+                  value: INITIAL
+        - insert:
+            schemaName: warehouse
+            tableName: dw_load_log
+            columns:
+              - column:
+                  name: table_name
+                  value: dim_contacts
+              - column:
+                  name: load_type
+                  value: INITIAL
+        - insert:
+            schemaName: warehouse
+            tableName: dw_load_log
+            columns:
+              - column:
+                  name: table_name
+                  value: fact_customer_email_list
+              - column:
+                  name: load_type
+                  value: INITIAL
+        - insert:
+            schemaName: warehouse
+            tableName: dw_load_log
+            columns:
+              - column:
+                  name: table_name
+                  value: fact_customer_metrics
+              - column:
+                  name: load_type
+                  value: INITIAL
+
+      rollback:
+        - dropTable:
+            schemaName: warehouse
+            tableName: fact_customer_metrics
+
+        - dropTable:
+            schemaName: warehouse
+            tableName: fact_customer_email_list
+
+        - dropTable:
+            schemaName: warehouse
+            tableName: dim_contacts
+
+        - dropTable:
+            schemaName: warehouse
+            tableName: fact_campaign_performance
+
+        - dropTable:
+            schemaName: warehouse
+            tableName: dim_campaigns
+
+        - delete:
+            schemaName: warehouse
+            tableName: dw_load_log
+            where: table_name IN ('dim_campaigns', 'fact_campaign_performance', 'dim_contacts', 'fact_customer_email_list', 'fact_customer_metrics')
